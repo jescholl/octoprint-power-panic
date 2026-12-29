@@ -2,6 +2,7 @@
 
 import time
 
+import pytest
 from conftest import make_gcode
 
 
@@ -20,6 +21,23 @@ def test_completed_print_leaves_nothing(make_rig):
     rig.start()
     rig.wait_operational()
     assert settle(rig) == "idle"
+
+
+@pytest.mark.parametrize("more_to_print", [False, True])
+def test_switched_off_while_the_final_unload_is_stuck(make_rig, more_to_print):
+    # PSU Control cuts power and disconnects; a pending recovery would block the next print.
+    rig = make_rig(printer={"unload_fails": True})
+    rig.wait_operational()
+    end = b"M702 C\nG4 ; wait\nM104 S0\n"
+    if more_to_print:
+        end += b"G1 X5 Y5 E1\n"
+    rig.upload_and_print("part.gcode", make_gcode(40).replace(b"M84\n", end + b"M84\n"))
+    rig.wait_printed(40)
+    time.sleep(2)
+    assert rig.job()["state"] == "Printing"
+    rig.api("POST", "/api/connection", json={"command": "disconnect"})
+    assert rig.wait_for(lambda: rig.printer_state() in ("Closed", "Offline"), 30), rig.diagnostics()
+    assert settle(rig) == ("waiting_for_printer" if more_to_print else "idle")
 
 
 def test_cancelled_print_is_not_recovered(make_rig):

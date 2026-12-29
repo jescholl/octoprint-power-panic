@@ -60,10 +60,12 @@ class Settings:
 
 
 class Controller:
-    def __init__(self, journal, settings, file_identity, logger=None):
+    def __init__(self, journal, settings, file_identity, nothing_left=None, logger=None):
         self.journal = journal
         self._settings = settings
         self._file_identity = file_identity
+        # (path, pos) -> True if the file has nothing left to print from there.
+        self._nothing_left = nothing_left or (lambda path, pos: False)
         self._log = logger
 
         self.state = IDLE
@@ -189,16 +191,22 @@ class Controller:
         self._next_connect = now + self._connect_delay
 
     def _drop_if_finished(self, snap):
-        """A journal whose last line is the end of the file belongs to a finished print.
+        """A journal with nothing left to print after its last line belongs to a finished print.
 
         OctoPrint's PrintDone can go missing (2026-11-08: another plugin blocked the
-        event thread), which leaves the journal marked printing. Every line of the
-        file had been sent, so there is nothing left to resume.
+        event thread), which leaves the journal marked printing. Or the printer got
+        stuck in the end G-code (a failed filament unload) and was switched off there.
         """
         lines = snap.get("lines") or []
-        if not lines or lines[-1][1] < snap["job"]["size"]:
+        if not lines:
             return False
-        self._info("Dropping the journal of %s: the whole file had been sent", snap["job"]["path"])
+        job, pos = snap["job"], lines[-1][1]
+        if pos < job["size"]:
+            if self._file_identity(job["path"]) != (job["size"], job["mtime_ns"]):
+                return False
+            if not self._nothing_left(job["path"], pos):
+                return False
+        self._info("Dropping the journal of %s: nothing was left to print", job["path"])
         self.journal.clear()
         self._reset_idle()
         return True

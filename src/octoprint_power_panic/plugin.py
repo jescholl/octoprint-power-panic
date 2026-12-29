@@ -11,7 +11,7 @@ from octoprint.access.permissions import Permissions
 from octoprint.events import Events, eventManager
 from octoprint.filemanager.util import DiskFileWrapper
 
-from . import fallback
+from . import end_gcode, fallback
 from .controller import PLUGIN_TAG, Controller, Settings
 from .journal import Journal
 from .tracker import StreamTracker
@@ -52,7 +52,11 @@ class PowerPanicPlugin(
         self._tracker = StreamTracker()
         self._journal = Journal(os.path.join(self.get_plugin_data_folder(), "journal.json"))
         self._controller = Controller(
-            self._journal, self._controller_settings, self._file_identity, logger=self._logger
+            self._journal,
+            self._controller_settings,
+            self._file_identity,
+            nothing_left=self._nothing_left,
+            logger=self._logger,
         )
         self._warned_line_counter = False
         self._power_source = None  # last logged (plugin, helper), or "none"
@@ -263,6 +267,13 @@ class PowerPanicPlugin(
         except Exception:
             return None
         return st.st_size, st.st_mtime_ns
+
+    def _nothing_left(self, path, pos):
+        try:
+            return end_gcode.nothing_left(self._file_manager.path_on_disk("local", path), pos)
+        except Exception:
+            self._logger.exception("Could not check what is left of %s", path)
+            return False
 
     # -- events ----------------------------------------------------------
 

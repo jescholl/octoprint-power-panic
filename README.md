@@ -55,8 +55,11 @@ Anything else waits for a person.
 
 A recovery is never offered after the printer reported a fault (thermal runaway,
 *Printer halted*), after a person cancelled the print, or after a print finished.
-A journal whose last line is the end of the file counts as finished even if OctoPrint
-never reported the print done (another plugin can hold up OctoPrint's events).
+A journal counts as finished if the file has nothing left to print after its last line,
+even if OctoPrint never reported the print done: another plugin can hold up OctoPrint's
+events, or the printer can get stuck in the end G-code (a failed filament unload) and be
+switched off there. Any move, tool change, wait or unknown command left means it is not
+finished.
 
 While a recovery waits for the printer to connect, the plugin asks a power plugin
 whether the printer has power: [PSU Control](https://github.com/jescholl/OctoPrint-PSUControl)

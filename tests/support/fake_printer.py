@@ -328,6 +328,11 @@ class FakePrinter:
             self._paused = False
             self.control.log("events.jsonl", event="m603")
             self._say("ok")
+        elif code == "M702" and self.cfg.get("unload_fails"):
+            # An MMU error: the printer waits for a person and never acknowledges.
+            while self._alive and self._powered:
+                self._say("echo:busy: paused for user")
+                time.sleep(0.5)
         elif code in ("M79", "D3", "M602", "M603"):
             self._say(f'echo:Unknown command: "{cmd}"', "ok")
         else:

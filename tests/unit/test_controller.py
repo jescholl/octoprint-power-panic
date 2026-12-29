@@ -12,12 +12,19 @@ class Rig:
     def __init__(self, tmp_path, **settings):
         self.now = 1000.0
         self.files = {"part.gcode": (5000, 77)}
+        self.nothing_left_from = None  # file position after which only end G-code follows
         self.settings = C.Settings(**settings)
         self.journal = Journal(str(tmp_path / "journal.json"), clock=lambda: self.now)
         self.c = self.new_controller()
 
     def new_controller(self):
-        return C.Controller(self.journal, lambda: self.settings, self.files.get)
+        return C.Controller(
+            self.journal, lambda: self.settings, self.files.get, nothing_left=self.nothing_left
+        )
+
+    def nothing_left(self, path, pos):
+        assert path in self.files
+        return self.nothing_left_from is not None and pos >= self.nothing_left_from
 
     def actions(self):
         return self.c.take_actions()
@@ -629,6 +636,39 @@ def test_finished_print_is_not_armed_when_the_link_drops_at_the_end(rig):
 
 def test_print_one_line_short_of_the_end_is_still_recovered(rig):
     rig.print_some(lines=49)
+    rig.lose_host()
+    assert rig.c.state == C.WAITING
+
+
+def test_print_stuck_in_its_end_gcode_is_not_armed_when_switched_off(rig):
+    # 2026-12-28: the unload in the end G-code failed; only "heater off" and the like followed.
+    rig.nothing_left_from = 4900
+    rig.print_some(lines=49)
+    rig.c.on_disconnected(rig.now)
+    rig.c.on_print_failed(rig.now)
+    assert rig.c.state == C.IDLE
+    assert not rig.journal.active
+
+
+def test_print_stuck_in_its_end_gcode_is_not_recovered_after_a_restart(rig):
+    rig.nothing_left_from = 4900
+    rig.print_some(lines=49)
+    rig.lose_host()
+    assert rig.c.state == C.IDLE
+    assert not rig.journal.active
+
+
+def test_print_with_a_line_left_before_the_end_gcode_is_recovered(rig):
+    rig.nothing_left_from = 4900
+    rig.print_some(lines=48)
+    rig.lose_host()
+    assert rig.c.state == C.WAITING
+
+
+def test_a_file_that_changed_is_not_searched_for_end_gcode(rig):
+    rig.nothing_left_from = 0
+    rig.print_some(lines=49)
+    rig.files["part.gcode"] = (5000, 78)
     rig.lose_host()
     assert rig.c.state == C.WAITING
 
