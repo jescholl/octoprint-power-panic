@@ -42,7 +42,7 @@ def is_harmless(line):
 
 
 def nothing_left(path, pos):
-    """True if the file has only harmless commands from byte ``pos`` on. Stops at the first other."""
+    """True if the file has only harmless commands from byte ``pos`` on."""
     with open(path, "rb") as f:
         f.seek(pos)
         return all(is_harmless(line.decode("utf-8", "replace")) for line in f)
